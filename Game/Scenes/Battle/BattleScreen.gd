@@ -27,6 +27,11 @@ func setup(ui: Control):
  $BattleCanvas/StatusMessage.hide()
  resized.connect(layout_canvas)
  layout_canvas()
+ if host.phone:
+  var controls=preload("res://Game/Scenes/Mobile/PhoneControls.gd").new()
+  controls.name="PhoneControls"
+  design.add_child(controls)
+  controls.setup(host,design)
 
 func bind_background():
  var level = load("res://Game/Resources/Levels/level_%02d.tres" % clampi(int(host.game.s.stage), 1, 12))
@@ -222,7 +227,7 @@ func full_status() -> String:
 
 func show_character_status() -> void:
  var art = host.ADVENTURE_UI
- var body = art.begin(host, "角色状态", Vector2(660, 430), texture("shield"))
+ var body = art.begin(host, "战斗状态" if host.phone else "角色状态", Vector2(1100,770) if host.phone else Vector2(660, 430), texture("shield"))
  host.modal.name = "CharacterStatusDialog"
  var paper = art.paper(host)
  paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -234,11 +239,11 @@ func show_character_status() -> void:
  content.add_child(armor)
  var armor_row = host.row()
  armor.add_child(armor_row)
- var armor_caption = host.label("当前护甲", 20, art.WOOD)
+ var armor_caption = host.label("当前护甲", 31 if host.phone else 20, art.WOOD)
  armor_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  armor_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
  armor_row.add_child(armor_caption)
- var armor_value = host.label(str(host.game.s.block), 28, art.RED)
+ var armor_value = host.label(str(host.game.s.block), 34 if host.phone else 28, art.RED)
  armor_value.name = "CurrentArmorValue"
  armor_row.add_child(armor_value)
 
@@ -252,11 +257,16 @@ func show_character_status() -> void:
  effects.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  scroll.add_child(effects)
  var lines: Array[String] = host.battle_view_component.active_status_lines(host.game.s)
+ if host.phone:
+  for i in range(host.game.s.enemies.size()):
+   var values=design.find_child("EnemyStatuses%d"%i,true,false)
+   if values and not values.text.is_empty() and host.game.s.enemies[i].hp>0:
+    lines.append(host.game.s.enemies[i].name+"　"+values.get_meta("full_text",values.text))
  if lines.is_empty():
-  effects.add_child(art.note(host, "当前没有额外状态。", 18))
+  effects.add_child(art.note(host, "当前没有额外状态。", 30 if host.phone else 18))
  for line in lines:
   var effect_row = art.paper(host, 10, true)
-  effect_row.add_child(host.paragraph(line, 18, art.WOOD))
+  effect_row.add_child(host.paragraph(line, 30 if host.phone else 18, art.WOOD))
   effects.add_child(effect_row)
 
 func bind_actions():

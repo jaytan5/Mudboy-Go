@@ -4,6 +4,8 @@ const SLIDER_KNOB = preload("res://Game/Assets/UI/Settings/音量旋钮.svg")
 const CLOSE_ICON = preload("res://Game/Assets/UI/Settings/关闭按钮_圆徽章.svg")
 const SETTINGS_EMBLEM = preload("res://Game/Assets/UI/MainMenu/圆角立体版/设置_圆齿轮.png")
 const MENU_BUTTON = preload("res://Game/Scenes/MainMenu/HomeMenuButton.gd")
+const HERO_SHOWCASE = preload("res://Game/Scenes/UI/HeroShowcase.tscn")
+const HERO_MODEL = "res://model/20261212145813_9a8a91ed.glb"
 const PRIMARY_BUTTON_ART = preload("res://Game/Assets/UI/MainMenu/圆角立体版/主按钮_红金.png")
 const SECONDARY_BUTTON_ART = preload("res://Game/Assets/UI/MainMenu/圆角立体版/次按钮_古铜棕.png")
 const PRIMARY_BUTTON_REGION = Rect2(137, 99, 1890, 560)
@@ -43,8 +45,11 @@ func show_game_menu(ui: Control) -> void:
  content.add_child(art.divider(ui))
  var actions = ui.row(18)
  actions.alignment = BoxContainer.ALIGNMENT_CENTER
- actions.add_child(art.button(ui, "返回主界面", ui.return_home, false, Vector2(280, 68)))
- var back = art.button(ui, "退出游戏", ui.exit_game, true, Vector2(280, 68))
+ var showcase = art.button(ui, "主人公 3D 展示", _show_hero.bind(ui, ui.show_game_menu), false, Vector2(226, 64))
+ showcase.name = "MenuHeroShowcase"
+ actions.add_child(showcase)
+ actions.add_child(art.button(ui, "返回主界面", ui.return_home, false, Vector2(216, 64)))
+ var back = art.button(ui, "退出游戏", ui.exit_game, true, Vector2(216, 64))
  back.name = "MenuExitGame"
  actions.add_child(back)
  body.add_child(actions)
@@ -60,8 +65,11 @@ func show_settings(ui: Control) -> void:
  content.add_theme_constant_override("separation", 11)
  paper.add_child(content)
 
- var intro = ui.paragraph("调整适合你的声音与显示方式。设置会自动保存。", 18, MUTED_INK)
- intro.custom_minimum_size.y = 30
+ var intro = ui.row(12)
+ intro.add_child(ui.paragraph("调整适合你的声音与显示方式。设置会自动保存。", 18, MUTED_INK))
+ var showcase = ui.ADVENTURE_UI.button(ui, "主人公 3D 展示", _show_hero.bind(ui, ui.show_settings), true, Vector2(206, 58))
+ showcase.name = "SettingsHeroShowcase"
+ intro.add_child(showcase)
  content.add_child(intro)
 
  content.add_child(_section_heading(ui, "声音设置", "调整后立即生效"))
@@ -122,6 +130,40 @@ func show_settings(ui: Control) -> void:
  var details_button = _art_button(ui, "查看详情", true, Vector2(136, 44), func(): show_legal_details(ui))
  footer.add_child(details_button)
  content.add_child(footer)
+
+func _show_hero(ui: Control, back: Callable) -> void:
+ if ui.phone and ui.settings.quality==0:
+  var body = _begin_modal(ui,"主人公",Vector2(900,828),SETTINGS_EMBLEM,back)
+  var portrait=ui.make_portrait(true)
+  portrait.custom_minimum_size=Vector2(580,600)
+  body.add_child(portrait)
+  return
+ var layer = ui.open_modal_layer()
+ layer.set_meta("back_action", back)
+ if ui.phone:
+  var shade = ColorRect.new()
+  shade.color = Color("11141c")
+  layer.add_child(shade)
+  shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ var viewer = HERO_SHOWCASE.instantiate()
+ layer.add_child(viewer)
+ viewer.setup(ui, _close_button(ui, "主人公 3D 展示", back))
+ if ui.phone:
+  viewer.studio.size=Vector2i(960,540) if ui.settings.quality==1 else Vector2i(1280,720)
+  viewer.studio.msaa_3d=Viewport.MSAA_DISABLED
+  viewer.hint.text="拖动旋转"
+
+ # Keep the large mesh out of the startup path. Finish the request even if the player backs out.
+ var model_path = "res://Game/Assets/Characters/MobileHero.scn" if ui.phone else HERO_MODEL
+ if ResourceLoader.load_threaded_request(model_path, "PackedScene") != OK:
+  viewer.show_error()
+  return
+ while ResourceLoader.load_threaded_get_status(model_path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+  await get_tree().process_frame
+ var model = ResourceLoader.load_threaded_get(model_path) as PackedScene
+ if is_instance_valid(viewer) and viewer.is_inside_tree():
+  if model: viewer.display(model)
+  else: viewer.show_error()
 
 func show_legal_details(ui: Control) -> void:
  var body = _begin_modal(ui, "版权与授权说明", Vector2(820, 500))
@@ -190,6 +232,10 @@ func _title_bar(ui: Control, title: String, icon: Texture2D = SETTINGS_EMBLEM, c
  row.add_child(heading)
  _add_spacer(row)
 
+ row.add_child(_close_button(ui, title, close_action))
+ return plaque
+
+func _close_button(ui: Control, title: String, close_action: Callable) -> TextureButton:
  var close_button = TextureButton.new()
  close_button.name = "CloseSettingsButton"
  close_button.texture_normal = CLOSE_ICON
@@ -197,7 +243,7 @@ func _title_bar(ui: Control, title: String, icon: Texture2D = SETTINGS_EMBLEM, c
  close_button.texture_pressed = CLOSE_ICON
  close_button.ignore_texture_size = true
  close_button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
- close_button.custom_minimum_size = Vector2(54, 54)
+ close_button.custom_minimum_size = Vector2(88,88) if ui.phone else Vector2(54, 54)
  close_button.tooltip_text = "关闭" + title
  close_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
  close_button.focus_mode = Control.FOCUS_ALL
@@ -205,8 +251,7 @@ func _title_bar(ui: Control, title: String, icon: Texture2D = SETTINGS_EMBLEM, c
  close_button.pressed.connect(close_action if close_action.is_valid() else ui.close_modal)
  close_button.mouse_entered.connect(func(): close_button.self_modulate = Color(1.12, 1.08, 1.0))
  close_button.mouse_exited.connect(func(): close_button.self_modulate = Color.WHITE)
- row.add_child(close_button)
- return plaque
+ return close_button
 
 func _paper_panel() -> PanelContainer:
  var panel = PanelContainer.new()

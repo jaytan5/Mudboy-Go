@@ -6,7 +6,13 @@ const DEFAULT_EFFECTS_VOLUME = 0.7
 var master_volume: float = DEFAULT_MASTER_VOLUME
 var music_volume: float = DEFAULT_MUSIC_VOLUME
 var effects_volume: float = DEFAULT_EFFECTS_VOLUME
+const Mobile = preload("res://Game/Scenes/Mobile/Mobile.gd")
+var quality := 1
+var frame_limit := 60
+var large_text := false
+var haptics := true
 var fullscreen: bool = false
+var inherit_window_mode := false
 var player: AudioStreamPlayer
 var card_motion_player: AudioStreamPlayer
 var card_pickup_sound: AudioStreamWAV
@@ -48,7 +54,7 @@ func _ready() -> void:
  music.loop_offset = 0.0
  menu_music_player.stream = music
  add_child(menu_music_player)
- load_settings()
+ load_settings(SETTINGS_PATH, not inherit_window_mode)
 
 func _ensure_audio_bus(bus_name: String) -> void:
  if AudioServer.get_bus_index(bus_name) >= 0: return
@@ -62,15 +68,25 @@ func set_menu_music_enabled(enabled: bool) -> void:
  else:
   menu_music_player.stop()
 
-func load_settings(path: String = SETTINGS_PATH) -> void:
+func load_settings(path: String = SETTINGS_PATH, apply_saved_mode: bool = true) -> void:
  var config = ConfigFile.new()
  if config.load(path) == OK:
   master_volume = clampf(float(config.get_value("audio", "master", DEFAULT_MASTER_VOLUME)), 0.0, 1.0)
   music_volume = clampf(float(config.get_value("audio", "music", DEFAULT_MUSIC_VOLUME)), 0.0, 1.0)
   effects_volume = clampf(float(config.get_value("audio", "effects", DEFAULT_EFFECTS_VOLUME)), 0.0, 1.0)
   fullscreen = bool(config.get_value("display", "fullscreen", false))
+  quality=clampi(int(config.get_value("phone","quality",1)),0,2)
+  frame_limit=30 if config.get_value("phone","fps",60)==30 else 60
+  large_text=bool(config.get_value("phone","large_text",false))
+  haptics=bool(config.get_value("phone","haptics",true))
  apply_audio()
- apply_display()
+ if Mobile.enabled():
+  apply_mobile()
+  return
+ if apply_saved_mode:
+  apply_display()
+ elif DisplayServer.get_name() != "headless":
+  fullscreen = DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
 
 func save_settings(path: String = SETTINGS_PATH) -> Error:
  var config = ConfigFile.new()
@@ -78,7 +94,17 @@ func save_settings(path: String = SETTINGS_PATH) -> Error:
  config.set_value("audio", "music", music_volume)
  config.set_value("audio", "effects", effects_volume)
  config.set_value("display", "fullscreen", fullscreen)
+ config.set_value("phone","quality",quality)
+ config.set_value("phone","fps",frame_limit)
+ config.set_value("phone","large_text",large_text)
+ config.set_value("phone","haptics",haptics)
  return config.save(path)
+
+func apply_mobile() -> void:
+ if Mobile.enabled(): Engine.max_fps = frame_limit
+
+func pulse() -> void:
+ if haptics and OS.has_feature("mobile"): Input.vibrate_handheld(24)
 
 func set_volume(channel: String, value: float) -> void:
  match channel:

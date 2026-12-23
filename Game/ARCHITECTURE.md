@@ -4,6 +4,7 @@
 | --- | --- |
 | Scenes/MainMenu、Battle、Map、Card、Enemy、UI | 各自的场景和视图构建脚本；GameShell协调导航、输入与弹窗，视图读取战斗状态 |
 | Scenes/Battle/BattleAnimator.gd | 依次播放受击震动、护盾/治疗闪光和血条插值；GameShell在隔离副本上生成事件，播放完成后才提交状态、随机数状态与存档 |
+| Scenes/MainMenu/Intro.tscn、Intro.gd | 游戏启动入口。播放一次带音轨的《破阵》CG，结束后切换到 Scenes/Main.tscn。单独运行 Main 可直接测试原有标题界面 |
 | Scenes/Card/CardNameButton.gd | 卡组管理的卡名按钮，原生鼠标悬停弹出完整卡牌；沿用独立副本的拖动与升级信息 |
 | Scenes/MainMenu/HomeView.gd | 开场 Logo、开始界面菜单和无声 OGV 循环背景；背景播放器跨界面重绘保留，由 GameShell 按 title/home 状态启停 |
 | Scenes/Map/AdventureMapScreen.gd、MapArtButton.gd | 独立 1600×900 地图美术画布、12 关浏览热区、主角与光圈、真实血量、固定轮廓的透明图像按钮；MapView 负责实例化 |

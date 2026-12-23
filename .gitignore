@@ -3,3 +3,9 @@
 .test-user/
 test-results/
 *.tmp
+*.apk
+*.aab
+*.idsig
+*.jks
+*.keystore
+export_credentials.cfg

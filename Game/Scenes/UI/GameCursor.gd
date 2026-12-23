@@ -11,6 +11,7 @@ var texture: ImageTexture
 var click_layer: CanvasLayer
 
 func _ready() -> void:
+ if preload("res://Game/Scenes/Mobile/Mobile.gd").enabled(): return
  process_mode = Node.PROCESS_MODE_ALWAYS
  click_layer = CanvasLayer.new()
  click_layer.name = "CursorClickLayer"
@@ -41,6 +42,7 @@ func _with_shadow(source: Image) -> Image:
  return result
 
 func _input(event: InputEvent) -> void:
+ if preload("res://Game/Scenes/Mobile/Mobile.gd").enabled(): return
  if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
   return
  if click_layer.get_child_count() >= MAX_CLICK_EFFECTS:
@@ -53,6 +55,7 @@ func _input(event: InputEvent) -> void:
  # Observe the click without consuming it; buttons and card dragging still receive it.
 
 func _exit_tree() -> void:
+ if preload("res://Game/Scenes/Mobile/Mobile.gd").enabled(): return
  if DisplayServer.get_name() != "headless":
   for shape in range(Input.CURSOR_ARROW, Input.CURSOR_HELP + 1):
    Input.set_custom_mouse_cursor(null, shape)

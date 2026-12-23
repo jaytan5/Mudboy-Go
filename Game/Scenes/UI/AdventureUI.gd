@@ -11,8 +11,8 @@ const PAPER = Color("f4e3c2")
 const PAPER_LIGHT = Color("fff2d6")
 const MUTED_INK = Color("80664e")
 const RED = Color("9e3528")
-const BLUE = Color("2c4d70")
 static var button_masks: Dictionary = {}
+const BLUE = Color("2c4d70")
 
 static func begin(ui: Control, title: String, dimensions: Vector2, icon: Texture2D = CARD_ICON, close_action: Callable = Callable()) -> VBoxContainer:
  var body = ui.settings_view_component._begin_modal(ui, title, dimensions, icon, close_action)
@@ -43,26 +43,18 @@ static func badge(ui: Control, value: String, active: bool = false) -> PanelCont
 
 static func button(ui: Control, caption: String, action: Callable, primary: bool = false, dimensions: Vector2 = Vector2(224, 60)) -> TextureButton:
  var node = ART_BUTTON.new()
- node.texture_normal = ui.settings_view_component._button_texture(primary)
- node.texture_hover = node.texture_normal
- node.texture_pressed = node.texture_normal
+ node.set_face(ui.settings_view_component._button_texture(primary),button_masks)
  node.custom_minimum_size = dimensions
  node.ignore_texture_size = true
- node.stretch_mode = TextureButton.STRETCH_SCALE
  node.set_caption(caption)
  var font_size = maxi(17, int(dimensions.y * 0.43))
- var face_width = minf(dimensions.x, dimensions.y * node.texture_normal.get_width() / node.texture_normal.get_height())
+ var face_width = dimensions.x
  var caption_font = node.caption_label.get_theme_font("font")
  while font_size > 17 and caption_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > face_width * 0.78:
   font_size -= 1
  node.caption_label.add_theme_font_size_override("font_size", font_size)
  node.pressed.connect(ui.settings.play_click)
  if action != ui.settings.play_click: node.pressed.connect(action)
- if not button_masks.has(primary):
-  var mask = BitMap.new()
-  mask.create_from_image_alpha(node.texture_normal.get_image(), 0.5)
-  button_masks[primary] = mask
- node.texture_click_mask = button_masks[primary]
  return node
 
 static func divider(ui: Control) -> HSeparator:
@@ -105,10 +97,17 @@ static func help_layout(ui: Control, body: VBoxContainer, source: String) -> voi
  var panes = ui.row(18)
  panes.size_flags_vertical = Control.SIZE_EXPAND_FILL
  var navigation = paper(ui, 14)
- navigation.custom_minimum_size.x = 245
+ navigation.custom_minimum_size.x = 335 if ui.phone else 245
  panes.add_child(navigation)
  var links = ui.column(9)
- navigation.add_child(links)
+ if ui.phone:
+  var nav_scroll=ScrollContainer.new()
+  nav_scroll.name="HelpLinksScroll"
+  nav_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+  scroll_skin(ui,nav_scroll)
+  navigation.add_child(nav_scroll)
+  nav_scroll.add_child(links)
+ else: navigation.add_child(links)
  links.add_child(heading(ui, "查阅目录", 23))
  links.add_child(divider(ui))
  var reading = paper(ui, 20)
@@ -133,10 +132,10 @@ static func help_layout(ui: Control, body: VBoxContainer, source: String) -> voi
   if section_index > 0: sections.add_child(divider(ui))
   var section = ui.column(10)
   section.name = "HelpSection_" + str(section_index)
-  section.add_child(heading(ui, title, 27))
-  section.add_child(ui.paragraph(value, 18, WOOD))
+  section.add_child(heading(ui, title, 34 if ui.phone else 27))
+  section.add_child(ui.paragraph(value, (34 if ui.settings.large_text else 29) if ui.phone else 18, WOOD))
   sections.add_child(section)
-  var link = button(ui, title, func(): scroll.scroll_vertical = int(section.position.y), false, Vector2(206, 42))
+  var link = button(ui, title, func(): scroll.scroll_vertical = int(section.position.y), false, Vector2(276, 90) if ui.phone else Vector2(206, 42))
   link.name = "HelpLink_" + str(section_index)
   links.add_child(link)
   section_index += 1

@@ -1,4 +1,9 @@
 extends Control
+const Mobile = preload("res://Game/Scenes/Mobile/Mobile.gd")
+const TouchRouter = preload("res://Game/Scenes/Mobile/TouchRouter.gd")
+const PhoneUI = preload("res://Game/Scenes/Mobile/PhoneUI.gd")
+var phone := Mobile.enabled()
+var touch
 const Data = preload("res://Game/Scripts/CardSystem/CardCatalog.gd")
 const Run = preload("res://Game/Scripts/Combat/CombatState.gd")
 const SaveSystem = preload("res://Game/Scripts/SaveSystem/SaveSystem.gd")
@@ -19,7 +24,16 @@ const BATTLE_READING_FONT = preload("res://Game/Assets/Fonts/战斗界面正文�
 const NEW_ADVENTURE_DIALOG = preload("res://Game/Scenes/UI/NewAdventureDialog.gd")
 const ADVENTURE_UI = preload("res://Game/Scenes/UI/AdventureUI.gd")
 const RELIC_EMBLEM = preload("res://Game/Assets/UI/BattleHD/relic_collection.svg")
+const AFTER_BATTLE = preload("res://Game/Scenes/UI/AfterBattle.gd")
 const RELIC_ICONS = {
+ "battery": preload("res://Game/Assets/UI/BattleHD/energy_full.png"),
+ "heart": preload("res://Game/Assets/UI/BattleHD/heart_icon.png"),
+ "book": ADVENTURE_UI.BOOK_ICON,
+ "coin": preload("res://Game/Assets/UI/BattleHD/coin.png"),
+ "flask": preload("res://Game/Assets/UI/BattleHD/potion.png"),
+ "iron_core": preload("res://Game/Assets/UI/BattleHD/shield.png"),
+ "blade_core": preload("res://Game/Assets/UI/BattleHD/swords.png"),
+ "venom_core": preload("res://Game/Assets/UI/BattleHD/talent_venom_v2.png"),
  "fang": preload("res://Game/Assets/UI/Adventure/遗物/进阶宝石.png"),
  "shell": preload("res://Game/Assets/UI/Adventure/遗物/连击齿轮.png"),
  "spikes": preload("res://Game/Assets/UI/Adventure/遗物/逆命护符.png"),
@@ -35,7 +49,7 @@ var settings_view_component = preload("res://Game/Scenes/UI/SettingsView.tscn").
 var settings = preload("res://Game/Scripts/SaveSystem/AppSettings.gd").new()
 var game = Run.new()
 var deck_manager = DeckManager.new()
-var layout: VBoxContainer
+var layout: Control
 var modal: Control
 var illustration_overlay: Button
 var screen = "title"
@@ -54,6 +68,11 @@ signal combat_animation_finished
 
 func _ready() -> void:
  add_child(battle_animator)
+ if phone:
+  Mobile.prepare(get_window())
+  touch = TouchRouter.new(self)
+  get_tree().quit_on_go_back = false
+  get_viewport().size_changed.connect(_fit_phone)
  add_child(game_cursor)
  add_child(settings)
  add_child(home_view_component)
@@ -78,8 +97,37 @@ func _ready() -> void:
  skin.set_stylebox("focus", "Button", box(Color(0, 0, 0, 0), GOLD, 10, 2))
  skin.set_stylebox("disabled", "Button", box(Color("141d2b"), Color("253047"), 10, 10))
  theme = skin
- set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ if phone:
+  _fit_phone()
+ else:
+  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  render()
+
+func _fit_phone() -> void:
+ if phone and is_inside_tree(): Mobile.fit(self)
+
+func _notification(what: int) -> void:
+ if not phone or not touch or not is_inside_tree(): return
+ if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+  touch.reset()
+  if what == NOTIFICATION_APPLICATION_PAUSED and screen in ["run","map"]: persist()
+ elif what == NOTIFICATION_APPLICATION_RESUMED: _fit_phone.call_deferred()
+ elif what == NOTIFICATION_WM_GO_BACK_REQUEST: phone_back()
+
+func phone_back() -> void:
+ if busy or not is_processing_input(): return
+ var controls = find_child("PhoneControls",true,false)
+ var had_selection = controls != null and controls.selected >= 0
+ touch.reset()
+ if is_instance_valid(illustration_overlay): close_card_illustration()
+ elif is_instance_valid(modal):
+  if modal.has_meta("back_action"): modal.get_meta("back_action").call()
+  else: close_modal()
+ elif had_selection: controls.clear_choice()
+ elif screen in ["map","run"]: show_game_menu()
+ elif screen == "routes": return_home()
+ elif screen == "home": screen = "title"; render()
+ elif OS.has_feature("android"): get_tree().quit()
 
 func box(fill: Color, border: Color = Color.TRANSPARENT, radius: int = 14, padding: int = 18) -> StyleBoxFlat:
  var style = StyleBoxFlat.new()
@@ -152,6 +200,7 @@ func spacer(parent: Control) -> void:
  parent.add_child(space)
 
 func render() -> void:
+ if phone: touch.reset()
  var previous_hand: Array = []
  var old_hand = find_child("HandScroll", true, false)
  if is_instance_valid(old_hand): previous_hand = old_hand.snapshot()
@@ -190,47 +239,13 @@ func render() -> void:
  if screen == "run" and game.s.get("phase", "") == "battle":
   layout = null
   build_battle()
+  if phone: _fit_phone()
   var battle_hand = find_child("HandScroll", true, false)
   if is_instance_valid(battle_hand): battle_hand.animate_entry(previous_hand)
   return
- var margins = MarginContainer.new()
- margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- margins.add_theme_constant_override("margin_left", 28)
- margins.add_theme_constant_override("margin_right", 28)
- margins.add_theme_constant_override("margin_top", 20)
- margins.add_theme_constant_override("margin_bottom", 18)
- add_child(margins)
- layout = column(10)
- margins.add_child(layout)
- build_header()
- match game.s.phase:
-  "battle": build_battle()
-  "reward": build_reward()
-  "relic": build_relic_reward()
-  "camp": build_camp()
-  "victory", "defeat": build_ending()
- var footer = row()
- var feedback = label(message if not message.is_empty() else "四大场景 · 十二道试炼  /  冒险进度自动保存到本机", 13, MUTED)
- feedback.name = "StatusMessage"
- footer.add_child(feedback)
- spacer(footer)
- layout.add_child(footer)
- var new_hand = find_child("HandScroll", true, false)
- if is_instance_valid(new_hand): new_hand.animate_entry(previous_hand)
-
-func build_header() -> void:
- var header = row(18)
- var branding = column(0)
- branding.add_child(label("小泥团，出击！", 29))
- header.add_child(branding)
- spacer(header)
- if screen in ["map", "run"]:
-  header.add_child(label("%s · %s  /  金币 %d" % [Data.ROUTES[game.s.route].name, game.difficulty_info().name, game.s.gold], 17, GOLD))
- var menu_button = button("☰  设置", show_game_menu if screen in ["map", "run"] else show_settings)
- menu_button.name = "SettingsButton"
- menu_button.custom_minimum_size.x = 120
- header.add_child(menu_button)
- layout.add_child(header)
+ layout = AFTER_BATTLE.new()
+ add_child(layout)
+ layout.setup(self)
 
 func build_menu() -> void:
  mainmenu_view_component.build_menu(self)
@@ -259,126 +274,6 @@ func health_bar(hp: int, maximum: int, tint: Color, width: int = 0) -> Control:
 
 func card_view(id: String, action: Callable, hint: String = "", locked: bool = false) -> Button:
  return card_view_component.card_view(self, id, action, hint, locked)
-
-func page_heading(kicker: String, heading: String, desc: String) -> void:
- layout.add_child(label(kicker, 15, GOLD))
- layout.add_child(label(heading, 32))
- layout.add_child(paragraph(desc, 18))
-
-func build_reward() -> void:
- var s = game.s
- var boss: bool = game.is_boss_stage()
- var reward_text = "获得 %d 金币。" % s.last_gold
- if s.get("last_heal", 0) > 0:
-  reward_text += "恢复 %d 生命。" % s.last_heal
- elif boss and not s.has("last_heal"):
-  reward_text += "当前生命 %d/%d。" % [s.hp, s.max_hp]
- page_heading("VICTORY  /  第 %d 关完成" % s.stage, "Boss 已倒下。收下战利品。" if boss else "战斗胜利，让卡组更进一步。", reward_text + "选择一张加入卡组，也可以跳过以保持精简。")
- var center = CenterContainer.new()
- center.size_flags_vertical = Control.SIZE_EXPAND_FILL
- var cards = row(24)
- for i in range(s.reward_cards.size()):
-  var view = card_view(s.reward_cards[i], func(): take_reward_card(i), "选择")
-  view.custom_minimum_size = Vector2(260, 310)
-  cards.add_child(view)
- center.add_child(cards)
- layout.add_child(center)
- layout.add_child(button("跳过选牌  →", func():
-  game.take_card(-1)
-  message = "保持卡组精简。"
-  commit()))
-
-func build_relic_reward() -> void:
- page_heading("BOSS REWARD  /  遗物三选一", "带走一份持续整局的力量。", "遗物效果自动生效，不占手牌，也不消耗能量。")
- var center = CenterContainer.new()
- center.size_flags_vertical = Control.SIZE_EXPAND_FILL
- var choices = row(20)
- for i in range(game.s.relic_choices.size()):
-  var relic: Dictionary = Data.RELICS[game.s.relic_choices[i]]
-  var tile = panel(PANEL, Color("826749"), 25)
-  tile.custom_minimum_size = Vector2(330, 260)
-  var body = column(20)
-  tile.add_child(body)
-  body.add_child(label("✦  BOSS 遗物", 16, GOLD))
-  body.add_child(label(relic.name, 27))
-  var desc = paragraph(relic.desc, 18)
-  desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-  body.add_child(desc)
-  body.add_child(button("获得遗物", func():
-   game.take_relic(i)
-   message = "获得遗物：" + relic.name
-   commit(), true))
-  choices.add_child(tile)
- center.add_child(choices)
- layout.add_child(center)
-
-func build_camp() -> void:
- var s = game.s
- page_heading("CAMP  /  战后补给", "在下一场战斗前，整顿行装。", "每关营火可免费休息或升级一张牌，二选一；商店独立开放，按需花费金币。")
- var content = row(18)
- content.size_flags_vertical = Control.SIZE_EXPAND_FILL
- var fire = panel(PANEL, Color("6c5542"), 22)
- fire.custom_minimum_size.x = 325
- var camp = column(15)
- fire.add_child(camp)
- camp.add_child(label("营火", 27, GOLD))
- camp.add_child(paragraph("每关一次免费机会\n休息 / 锻造 · 二选一", 18))
- camp.add_child(health_bar(s.hp, s.max_hp, GREEN))
- var rest_button = button("休息 · 恢复 %d 生命" % game.rest_amount(), func():
-  game.rest()
-  message = "营火休整完成。"
-  commit(), true)
- rest_button.disabled = s.camp_used or s.hp >= s.max_hp
- camp.add_child(rest_button)
- var forge = button("锻造 · 升级一张卡", func(): show_deck("upgrade"))
- forge.name = "CampForge"
- forge.disabled = not game.can_forge() or not has_upgradeable()
- camp.add_child(forge)
- camp.add_child(paragraph("本关营火已使用。" if s.camp_used else "升级永久生效。卡名带 + 的牌已经升级，不能再次升级。", 15))
- var relic_btn = button("查看当前遗物", show_relics)
- camp.add_child(relic_btn)
- camp.add_child(button("调整卡组 · %d/30" % s.deck.size(), show_deck_manager))
- content.add_child(fire)
- var shop = panel()
- shop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
- var shop_box = column(14)
- shop.add_child(shop_box)
- var title = row()
- title.add_child(label("旅商补给", 27))
- spacer(title)
- title.add_child(label("金币  %d" % s.gold, 23, GOLD))
- shop_box.add_child(title)
- var stock = row(12)
- for i in range(s.shop_cards.size()):
-  var item = column(8)
-  item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-  var sold: bool = i in s.shop_sold
-  var price: int = Data.REWARD.shop_price
-  var card_button = card_view(s.shop_cards[i], func(): buy_shop_card(i), "%d 金币" % price, sold or s.gold < price)
-  card_button.custom_minimum_size.x = 190
-  item.add_child(card_button)
-  item.add_child(label("已购买" if sold else "点击购买 · %d 金币" % price, 14, MUTED if sold else GOLD))
-  stock.add_child(item)
- shop_box.add_child(stock)
- var services = row(10)
- var heal = button("治疗 +%d\n%d 金币" % [game.healing_amount(Data.REWARD.heal_amount), Data.REWARD.heal_price], func():
-  if game.buy_heal():
-   message = "商店治疗完成。"
-   commit())
- heal.disabled = s.gold < Data.REWARD.heal_price or s.shop_healed or s.hp >= s.max_hp
- services.add_child(heal)
- var potion = button("药水 +1（%d/%d）\n%d 金币" % [s.potions, game.POTION_LIMIT, Data.REWARD.potion_price], func():
-  if game.buy_potion():
-   message = "补充了一瓶治疗药水。"
-   commit())
- potion.disabled = s.gold < Data.REWARD.potion_price or s.potions >= game.POTION_LIMIT
- services.add_child(potion)
- shop_box.add_child(services)
- shop_box.add_child(paragraph("治疗每关限一次；药水最多携带 %d 瓶。药水战斗中使用，不消耗能量。" % game.POTION_LIMIT, 14))
- content.add_child(shop)
- layout.add_child(content)
- layout.add_child(button("前往第 %d 关 · %s  →" % [s.stage + 1, Data.STAGE_NAMES[s.stage]], func():
-  if not show_unused_camp_warning(): advance(), true))
 
 func show_unused_camp_warning() -> bool:
  if game.s.get("phase", "") != "camp": return false
@@ -438,7 +333,7 @@ func show_deck_manager() -> void:
  deck_manager.show_screen(self)
 
 func show_catalog(route_filter: String = "neutral") -> void:
- var body = ADVENTURE_UI.begin(self, "卡牌图鉴", Vector2(1280, 820))
+ var body = ADVENTURE_UI.begin(self, "卡牌图鉴", Vector2(1430, 860) if phone else Vector2(1280, 820))
  var paper = ADVENTURE_UI.paper(self, 18)
  paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
  body.add_child(paper)
@@ -446,18 +341,19 @@ func show_catalog(route_filter: String = "neutral") -> void:
  paper.add_child(content)
  var tabs = row(14)
  for id in ["neutral", "venom", "bastion", "fury"]:
-  var tab = ADVENTURE_UI.button(self, ("通用" if id == "neutral" else Data.ROUTES[id].name) + " · %d" % Data.card_count(id), func(): show_catalog(id), id == route_filter, Vector2(170, 48))
+  var tab = ADVENTURE_UI.button(self, ("通用" if id == "neutral" else Data.ROUTES[id].name) + " · %d" % Data.card_count(id), func(): show_catalog(id), id == route_filter, Vector2(265, 100) if phone else Vector2(170, 48))
   tab.name = "CatalogTab_" + id
   tabs.add_child(tab)
  spacer(tabs)
  tabs.add_child(ADVENTURE_UI.badge(self, "共 %d 种卡牌" % Data.CARDS.size()))
  content.add_child(tabs)
- if route_filter != "neutral": content.add_child(ADVENTURE_UI.note(self, Data.ROUTES[route_filter].tag + "；卡名带 + 为升级版，点击可查看升级效果。", 16))
+ if phone: content.add_child(ADVENTURE_UI.note(self,"轻点查看效果与升级对比，滑动浏览其他卡牌。",27))
+ elif route_filter != "neutral": content.add_child(ADVENTURE_UI.note(self, Data.ROUTES[route_filter].tag + "；卡名带 + 为升级版，点击可查看升级效果。", 16))
  else: content.add_child(ADVENTURE_UI.note(self, "所有路线共享的攻击、防御、过牌与补给。点击查看升级效果；图鉴不会直接授予卡牌。", 16))
  content.add_child(ADVENTURE_UI.divider(self))
  var scroll = ScrollContainer.new()
  scroll.name = "CatalogScroll"
- scroll.custom_minimum_size.y = 470
+ scroll.custom_minimum_size.y = 360 if phone else 470
  scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
  scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
  ADVENTURE_UI.scroll_skin(self, scroll)
@@ -466,18 +362,21 @@ func show_catalog(route_filter: String = "neutral") -> void:
  grid.add_theme_constant_override("h_separation", 14)
  grid.add_theme_constant_override("v_separation", 14)
  for id in Data.sorted_card_ids(route_filter):
-  var view = ADVENTURE_UI.card(self, id, func(): show_catalog_card(id, route_filter), Vector2(273, 304))
+  var view = ADVENTURE_UI.card(self, id, func(): show_catalog_card(id, route_filter), Vector2(306, 390) if phone else Vector2(273, 304))
   view.name = "CatalogCard_" + id
   grid.add_child(view)
  scroll.add_child(grid)
  content.add_child(scroll)
  var footer = row()
- footer.add_child(label("卡牌图鉴仅供查阅；不改变当前卡组。", 16, ADVENTURE_UI.PAPER))
+ footer.add_child(label("图鉴仅供查阅，不会改变卡组。" if phone else "卡牌图鉴仅供查阅；不改变当前卡组。", 26 if phone else 16, ADVENTURE_UI.PAPER))
  spacer(footer)
- footer.add_child(ADVENTURE_UI.button(self, "返回冒险", close_modal, false, Vector2(205, 52)))
+ footer.add_child(ADVENTURE_UI.button(self, "返回冒险", close_modal, false, Vector2(318, 96) if phone else Vector2(205, 52)))
  body.add_child(footer)
 
 func show_catalog_card(id: String, route_filter: String) -> void:
+ if phone:
+  PhoneUI.details(self,id,"",Callable(),show_catalog.bind(route_filter),true)
+  return
  var body = ADVENTURE_UI.begin(self, "卡牌详情与升级", Vector2(1000, 650), ADVENTURE_UI.CARD_ICON, func(): show_catalog(route_filter))
  modal.name = "CatalogCardDetails"
  var paper = ADVENTURE_UI.paper(self)
@@ -505,7 +404,7 @@ func show_catalog_card(id: String, route_filter: String) -> void:
 
 func show_card_illustration(id: String) -> void:
  close_card_illustration()
- var artwork = preload("res://Game/Scripts/CardSystem/CardArtCatalog.gd").illustration(id)
+ var artwork = preload("res://Game/Scripts/CardSystem/CardArtCatalog.gd").illustration(id,true)
  if artwork == null: return
  illustration_overlay = Button.new()
  illustration_overlay.name = "FullscreenCardIllustration"
@@ -542,34 +441,6 @@ func exit_game() -> void:
   if is_instance_valid(audio): audio.stop()
  await get_tree().process_frame
  get_tree().quit()
-
-func build_ending() -> void:
- var win: bool = game.s.phase == "victory"
- var center = CenterContainer.new()
- center.size_flags_vertical = Control.SIZE_EXPAND_FILL
- var tile = panel(PANEL, GOLD if win else RED, 42)
- tile.custom_minimum_size.x = 850
- var body = column(23)
- tile.add_child(body)
- body.add_child(label("THE END  /  " + ("十二关通关" if win else "本次冒险结束") + "  /  " + game.difficulty_info().name + "难度", 17, GOLD))
- body.add_child(label("余烬未熄，王座已空。" if win else "微火暂熄，再起一局。", 38))
- body.add_child(paragraph("你击败了余烬之王，完成全部 12 关。最终奖励：余烬王冠与通关记录。" if win else "倒在第 %d 关 · %s。尝试调整卡组、参考战斗记录，或使用药水与营火恢复。" % [game.s.stage, Data.STAGE_NAMES[game.s.stage - 1]], 19))
- var stats = row(40)
- for item in ["胜利场次\n%d / 12" % game.s.wins, "出牌次数\n%d" % game.s.played, "累计伤害\n%d" % game.s.damage_total, "收集遗物\n%d" % game.s.relics.size()]:
-  stats.add_child(label(item, 23, GREEN))
- body.add_child(stats)
- body.add_child(button("查看最终卡组", func(): show_deck("view")))
- if game.can_retry_battle():
-  body.add_child(button("调整卡组", func(): show_deck("view")))
-  var retry = button("重新开始本小关", retry_current_battle, true)
-  retry.name = "RetryBattle"
-  body.add_child(retry)
-  body.add_child(paragraph("可先调整出战卡组与备用卡库。重试恢复开战时的生命与药水，重新洗牌并抽取起始手牌。" if game.s.has("battle_checkpoint") else "可先调整卡组。此旧存档没有开战记录：保留现有资源，满血重新洗牌开始本关。", 15))
- elif not win:
-  body.add_child(paragraph("传奇难度无法重试小关，只能从第一关重新冒险。", 15, RED))
- body.add_child(button("返回主界面", return_home, true))
- center.add_child(tile)
- layout.add_child(center)
 
 func retry_current_battle() -> void:
  if busy or not game.retry_battle(): return
@@ -635,7 +506,10 @@ func commit() -> void:
  persist()
  render()
 
-func open_modal(title_value: String, dimensions: Vector2 = Vector2(1030, 700)) -> VBoxContainer:
+func open_modal_layer() -> Control:
+ if phone:
+  var controls = find_child("PhoneControls",true,false)
+  if controls: controls.clear_choice()
  if is_instance_valid(modal):
   remove_child(modal)
   modal.queue_free()
@@ -647,6 +521,10 @@ func open_modal(title_value: String, dimensions: Vector2 = Vector2(1030, 700)) -
  modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  add_child(modal)
  modal.grab_focus()
+ return modal
+
+func open_modal(title_value: String, dimensions: Vector2 = Vector2(1030, 700)) -> VBoxContainer:
+ open_modal_layer()
  var dim = ColorRect.new()
  dim.color = Color(0.015, 0.025, 0.05, 0.9)
  dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -679,12 +557,12 @@ func show_deck(mode: String, scroll_position: int = 0) -> void:
   show_deck_manager()
   return
  if mode != "upgrade": return
- var grid = open_card_grid("营火锻造 · 选择一张卡", ADVENTURE_UI.CAMP_ICON, "点击卡牌查看升级前后变化，再确认锻造。")
+ var grid = AFTER_BATTLE.forge_picker(self)
  modal.name = "ForgePicker"
  var scroll: ScrollContainer = grid.get_parent()
  for i in range(game.s.deck.size()):
   var id: String = game.s.deck[i]
-  var card = ADVENTURE_UI.card(self, id, func(): confirm_deck_change(i, mode, scroll.scroll_vertical), Vector2(273, 304), id.ends_with("+"))
+  var card = ADVENTURE_UI.card(self, id, func(): confirm_deck_change(i, mode, scroll.scroll_vertical), Vector2(273, 286), id.ends_with("+"))
   card.name = "ForgeCard_%d" % i
   grid.add_child(card)
  ADVENTURE_UI.restore_scroll(scroll, scroll_position)
@@ -697,7 +575,7 @@ func open_card_grid(title_value: String, icon: Texture2D, guidance: String) -> G
  var content = column(14)
  paper.add_child(content)
  if not guidance.is_empty():
-  content.add_child(ADVENTURE_UI.note(self, guidance, 18))
+  content.add_child(ADVENTURE_UI.note(self, guidance, 26 if phone else 18))
  var scroll = ScrollContainer.new()
  scroll.name = "AdventureCardScroll"
  scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -716,28 +594,31 @@ func confirm_deck_change(index: int, mode: String, scroll_position: int = 0) -> 
  if mode != "upgrade": return
  var id: String = game.s.deck[index]
  var back_action = show_deck.bind(mode, scroll_position)
- var content = ADVENTURE_UI.begin(self, "锻造确认", Vector2(1060, 686), ADVENTURE_UI.CARD_ICON, back_action)
+ if phone:
+  PhoneUI.details(self,id,"确认锻造",func():
+   if game.upgrade_card(index):
+    message = "卡牌已升级。"
+    commit(),back_action,true)
+  return
+ var content = AFTER_BATTLE.forge_board(self, "锻造确认", 1080, back_action)
  modal.name = "ForgeConfirmation"
- var paper = ADVENTURE_UI.paper(self)
- paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
- content.add_child(paper)
- var inside = column(14)
- paper.add_child(inside)
- inside.add_child(ADVENTURE_UI.note(self, "本次锻造免费，确认后消耗本关营火机会。卡牌升级永久保留。", 17))
+ var note = label("确认后消耗本关营火机会，卡牌永久升级", 22, ADVENTURE_UI.WOOD)
+ note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ content.add_child(note)
  var cards = row(18)
  cards.alignment = BoxContainer.ALIGNMENT_CENTER
  for version in [id, id + "+"]:
   if version.ends_with("+"):
-   var arrow = label("→", 38, ADVENTURE_UI.GOLD)
+   var arrow = label("→", 55, ADVENTURE_UI.RED)
    arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
    cards.add_child(arrow)
   var stack = column(10)
   var caption = ADVENTURE_UI.heading(self, "锻造后" if version.ends_with("+") else "当前卡牌", 21)
   caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
   stack.add_child(caption)
-  stack.add_child(ADVENTURE_UI.card(self, version, func(): pass, Vector2(386, 323)))
+  stack.add_child(ADVENTURE_UI.card(self, version, func(): pass, Vector2(362, 420)))
   cards.add_child(stack)
- inside.add_child(cards)
+ content.add_child(cards)
  var actions = row(18)
  actions.alignment = BoxContainer.ALIGNMENT_CENTER
  var cancel = ADVENTURE_UI.button(self, "返回选卡", back_action, false, Vector2(280, 68))
@@ -754,6 +635,9 @@ func confirm_deck_change(index: int, mode: String, scroll_position: int = 0) -> 
  cancel.grab_focus()
 
 func show_card_info(id: String, back_action: Callable = Callable()) -> void:
+ if phone:
+  PhoneUI.details(self,id,"",Callable(),back_action)
+  return
  var c = Data.card(id)
  var content = ADVENTURE_UI.begin(self, c.name, Vector2(880, 720), ADVENTURE_UI.CARD_ICON, back_action)
  modal.name = "CardInfoDialog"
@@ -785,7 +669,7 @@ func show_pile(title_value: String, pile: Array, scroll_position: int = 0) -> vo
  if pile.is_empty():
   grid.columns = 1
   grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-  var empty = label("这里还没有卡牌。", 20, ADVENTURE_UI.MUTED_INK)
+  var empty = label("这里还没有卡牌。", 30 if phone else 20, ADVENTURE_UI.MUTED_INK)
   empty.size_flags_horizontal = Control.SIZE_EXPAND_FILL
   empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
   empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -803,7 +687,7 @@ func show_pile(title_value: String, pile: Array, scroll_position: int = 0) -> vo
  ADVENTURE_UI.restore_scroll(scroll, scroll_position)
 
 func show_relics() -> void:
- var body = ADVENTURE_UI.begin(self, "本局遗物", Vector2(820, 510), RELIC_EMBLEM)
+ var body = ADVENTURE_UI.begin(self, "本局遗物", Vector2(1160, 754) if phone else Vector2(820, 510), RELIC_EMBLEM)
  modal.name = "RelicDialog"
  var paper = ADVENTURE_UI.paper(self)
  paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -835,8 +719,8 @@ func show_relics() -> void:
   var copy = column(4)
   copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
   line.add_child(copy)
-  copy.add_child(ADVENTURE_UI.heading(self, relic.name, 24))
-  copy.add_child(paragraph(relic.desc, 18, ADVENTURE_UI.WOOD))
+  copy.add_child(ADVENTURE_UI.heading(self, relic.name, 33 if phone else 24))
+  copy.add_child(paragraph(relic.desc, 30 if phone else 18, ADVENTURE_UI.WOOD))
  if relics.get_child_count() == 0:
   relics.add_child(ADVENTURE_UI.note(self, "本局还没有获得遗物。", 19))
 
@@ -852,15 +736,20 @@ func show_stage(stage: int) -> void:
  content.add_child(paragraph("Boss 关：%d 金币、恢复 %d 生命、升级卡三选一和遗物三选一。第 12 关直接结算通关。" % [reward.boss_gold, reward.boss_heal] if game.is_boss_stage(stage) else "普通关：%d 金币、卡牌三选一，随后进入营火与商店。" % reward.normal_gold, 17))
 
 func show_help() -> void:
- var content = ADVENTURE_UI.begin(self, "玩法与状态说明", Vector2(1220, 800), ADVENTURE_UI.BOOK_ICON)
+ var content = ADVENTURE_UI.begin(self, "玩法与状态说明", Vector2(1430, 852) if phone else Vector2(1220, 800), ADVENTURE_UI.BOOK_ICON)
  var text_value = "【新增效果】\n厚积薄发：消耗全部当前能量，下回合额外获得等量能量；升级后本回合使用后额外获得1点能量。冰冻：跳过下一次敌方行动（毒照常结算，行动顺序不前进）。蛋壳结界：抵挡一次正伤害，连续攻击只挡一段，可叠加次数，跨回合保留；升级后反弹所挡伤害的50%。碎甲重击：移除护甲并造成等量伤害，不受力量或易伤加成。\n\n【冒险流程】\n从主界面选择新冒险或继续冒险，确认路线后进入关卡地图。继续冒险锁定存档路线和难度。四大场景共 12 关依次推进，每两场普通战斗后挑战 Boss（第 3 / 6 / 9 / 12 关）。生命跨关保留，护甲和战斗状态重置；每关结束可补给。\n\n【战斗】\n每回合通常有 3 能量。首回合抽5张，之后每回合抽2张，手牌上限10张。悬停手牌可放大查看；将单体牌拖到合法敌人，无目标牌拖入战场区域，松开出牌。非法落点自动回弹。未用的能量不保留，剩余手牌保留；满手牌时停止抽牌，未抽的牌留在牌库；抽牌堆耗尽时洗入弃牌堆。\n\n【护甲与伤害】\n护甲抵挡普通伤害，在你下回合开始时清空；「固守不移」本场每回合保留剩余护甲至上限，多张取最高上限。力量增加每段攻击伤害。毒素无视护甲，在该敌人行动前造成等于层数的伤害，再减少 1 层。\n\n【其他状态】\n虚弱：攻击伤害降低 30%。易伤：受到的普通伤害增加 30%。两者基础持续1回合，升级持续2回合；敌方阶段结束减少1回合，重复施加取较长剩余时间。反伤：每次受到攻击时反击，即使伤害被护甲完全抵挡。\n\n【成长与存档】\n能力牌与紧急救护使用后本场移出，下场恢复；其他已打出的牌进入弃牌堆，可再次抽到。每关通关后的营火均可免费休息或锻造升级一张牌，二选一。普通通关奖励与商店只提供基础卡，Boss 通关后的选牌奖励提供升级版。每次操作自动保存，退出窗口后可继续。开始新冒险会替换旧存档。"
  text_value += "\n\n【治疗与延迟效果】\n卸劲调息、紧急救护、全能身手可直接恢复生命；汲取生机仅恢复上一轮敌方攻击造成的未恢复伤势。荆棘护甲反伤仅持续至下个玩家回合开始，其他反伤能力持续整场。厚积薄发、毒素回收提供下回合额外能量；毒性催化翻倍最多新增12层，升级18层。"
  text_value += "\n\n【路线核心】\n蚀毒：叠毒侵蚀，或用毒素引爆消耗全部毒层，按倍率造成无视护甲的伤害（不受力量、易伤影响）。淬毒使每张攻击牌结算后向命中且存活的敌人施加等量毒素，多段只触发一次。毒素回收需要目标至少 4 层毒。\n铁壁：护甲转单体或全体伤害；也能叠反伤，使用飞刺齐发主动输出，保留反伤继续反击。\n狂刃：力量强化每段攻击。以战养战使下一回合所有对敌伤害附带75%吸血，按实际扣除的敌方生命逐段向下取整治疗；持续至再下一回合开始，包含毒素和反伤。振奋战吼立即增加6（升级9）临时力量，本玩家回合结束时移除；背水之力按出牌时的失血量，在下回合增加15%（升级20%）的临时力量。逆境觉醒生效后，生命严格低于35%（升级50%）时，每段对敌伤害有50%（升级60%）几率翻倍；治疗使生命回到门槛以上后立即停止暴击。乱刃连斩每段重新随机选择存活敌人。盯紧破绽使攻击牌对目标的暴击率增加20（升级30）个百分点，持续两回合，与逆境觉醒相加，上限100%。这些状态下场清空。\n\n【卡组管理】\n出战卡组 15–30 张，备用卡库不参与抽牌。战斗外打开右上角设置菜单中的卡组，可把卡牌拖到另一侧，或点击后选择移入。出战满 30 张时，新获得的卡自动进入备用卡库并打开管理界面；先拖出旧卡，再拖入新卡。点击「整理」可按通用在前、专职天赋在后排序；各组按基础能量升序，X费最后，同名基础版与升级版相邻。换牌免费，卡牌不会被删除。图鉴可查看全部 " + str(Data.CARDS.size()) + " 种牌和升级版。"
  text_value += "\n\n【新卡结算】\n震慑心神：单体眩晕，跳过下一次敌方行动，毒素照常结算；与冰冻不叠加跳过次数。灵感迸发：从牌堆预取3张（升级4张），依次免费使用；不足时洗入弃牌堆，预取不占手牌位置，其他抽牌仍有上限；X牌按当前能量结算且不扣能量，目标不满足毒素条件时该牌进入弃牌堆。发条炸弹：2费能力牌，下一玩家回合结束、敌人行动前对锁定目标造成21（升级28）伤害；目标死亡转向存活敌人。卸甲重击消耗全部护甲造成2倍（升级2.5倍）攻击伤害；荆棘穿刺使用反伤增加攻击伤害。毒性发作立即触发一次毒伤，基础减1层、升级不减；趁毒追击按毒层提高普通攻击伤害。"
  text_value = "【难度】\n轻松：显示下次攻击的单段伤害、连击次数和总伤害，也预告防御与蓄力。预告计入敌人的力量和虚弱，实际生命损失还会受到你的护甲影响。\n标准：隐藏所有行动预告，保留基础数值。\n勇者：隐藏预告；敌人生命 +35%，攻击、防御、蓄力 +25%，向上取整。行动模式和连击次数不变。\n轻松、标准、勇者战败后均可重新开始本小关。传奇沿用勇者数值，但战败不能重试，只能从头开始。\n难度在新冒险开始前选择，本局固定；旧版存档按轻松难度继续，已发生的行动仍显示在战斗记录中。\n\n" + text_value
+ if phone:
+  text_value = text_value.replace("悬停手牌可放大查看；将单体牌拖到合法敌人，无目标牌拖入战场区域，松开出牌。","轻点手牌查看详情，再点敌人或「打出」。也可以拖到敌人或战场，横滑手牌翻页。").replace("退出窗口后","返回主界面后").replace("可把卡牌拖到另一侧，或点击后选择移入","点卡名后选择移入").replace("先拖出旧卡，再拖入新卡","先移出旧卡，再加入新卡")
  ADVENTURE_UI.help_layout(self, content, text_value)
 
 func _input(event: InputEvent) -> void:
+ if phone and touch and touch.gesture(event):
+  get_viewport().set_input_as_handled()
+  return
  if screen != "title": return
  var start_pressed = (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed) or (event is InputEventJoypadButton and event.pressed)
  if not start_pressed: return
@@ -870,6 +759,10 @@ func _input(event: InputEvent) -> void:
  render()
 
 func _unhandled_key_input(event: InputEvent) -> void:
+ if phone and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+  phone_back()
+  get_viewport().set_input_as_handled()
+  return
  if busy:
   get_viewport().set_input_as_handled()
   return
@@ -972,10 +865,12 @@ func return_home() -> void:
  render()
 
 func show_settings() -> void:
- settings_view_component.show_settings(self)
+ if phone: PhoneUI.settings(self)
+ else: settings_view_component.show_settings(self)
 
 func show_game_menu() -> void:
- settings_view_component.show_game_menu(self)
+ if phone: PhoneUI.menu(self)
+ else: settings_view_component.show_game_menu(self)
 
 func manual_save() -> void:
  var result = game.save_run()

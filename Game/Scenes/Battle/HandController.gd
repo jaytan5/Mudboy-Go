@@ -167,6 +167,7 @@ func set_hover(index: int) -> void:
  for i in range(slots.size()): pose(i)
 
 func _input(event: InputEvent) -> void:
+ if ui and ui.phone: return
  if event is InputEventMouseMotion or event is InputEventMouseButton:
   pointer = event.position
   has_pointer = true
@@ -349,6 +350,10 @@ func animate_entry(previous: Array) -> void:
  await get_tree().process_frame
  if not is_inside_tree(): return
  initialize_layout()
+ if ui.phone:
+  transitioning=false
+  get_parent().get_node("PhoneControls").refresh()
+  return
  var pile: Control = ui.find_child("DrawPile", true, false)
  var from = get_global_transform_with_canvas().affine_inverse() * pile.get_global_rect().get_center() if is_instance_valid(pile) else Vector2(size.x, 0)
  for i in range(cards.get_child_count()):

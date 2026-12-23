@@ -1,6 +1,7 @@
 extends Node
 
-const BACKGROUND_VIDEO = preload("res://Game/Assets/Videos/MainMenu/开篇循环背景动画.ogv")
+const BACKGROUND_VIDEO = "res://Game/Assets/Videos/MainMenu/开篇循环背景动画.ogv"
+const MOBILE_VIDEO = "res://Game/Assets/Videos/Mobile/title.ogv"
 const TITLE_LOGO = preload("res://Game/Assets/UI/Titles/小泥团出击-透明Logo.png")
 const MENU_BUTTON = preload("res://Game/Scenes/MainMenu/HomeMenuButton.gd")
 const START_ART = preload("res://Game/Assets/UI/MainMenu/圆角立体版/主按钮_红金.png")
@@ -23,7 +24,7 @@ func update_background(ui: Control, enabled: bool) -> void:
   background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
   video = VideoStreamPlayer.new()
   video.name = "OpeningVideo"
-  video.stream = BACKGROUND_VIDEO
+  video.stream = load(MOBILE_VIDEO if ui.phone else BACKGROUND_VIDEO)
   video.expand = true
   video.loop = true
   video.volume = 0.0
@@ -37,7 +38,19 @@ func update_background(ui: Control, enabled: bool) -> void:
   shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  background.visible = enabled
  shade.visible = false
- if enabled:
+ var still = ui.phone and ui.settings.quality==0
+ if still and not background.has_node("Still"):
+  var art = TextureRect.new()
+  art.name="Still"
+  art.texture=load("res://Game/Assets/UI/AfterBattle/victory.png")
+  art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+  art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+  art.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  background.add_child(art)
+  art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ if background.has_node("Still"): background.get_node("Still").visible=still
+ video.visible=not still
+ if enabled and not still:
   if not video.is_playing(): video.play()
  else:
   video.stop()
@@ -45,7 +58,7 @@ func update_background(ui: Control, enabled: bool) -> void:
 func build_title(ui: Control) -> void:
  var title = create_canvas(ui, "TitleScreen")
  add_logo(title)
- var prompt = ui.label("按任意键开始游戏", 22, Color.WHITE)
+ var prompt = ui.label("轻触屏幕开始" if ui.phone else "按任意键开始游戏", 38 if ui.phone else 22, Color.WHITE)
  prompt.name = "TitlePrompt"
  prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
  prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

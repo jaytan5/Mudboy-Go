@@ -81,6 +81,53 @@ func text(node_name: String, value: String, bounds: Rect2, font_size: int, color
  design.add_child(label)
  return label
 
+# Short mobile faces. The full rules remain available on tap.
+const SHORT_EFFECTS = {
+ "armor_damage":"破甲 ×%s", "poison_cost":"消耗毒素 %s", "consume_block_damage":"耗甲 %s%%",
+ "lost_hp_damage":"已损血 ×%s%%", "all_poison":"群毒 %s", "block":"护甲 +%s",
+ "poison":"毒素 +%s", "poison_burst":"引爆毒 ×%s", "coating":"淬毒 +%s", "all_thorns_damage":"群伤 反伤×%s",
+ "next_lifesteal":"下轮吸血 %s%%", "low_hp_crit":"残血暴击 %s%%", "next_strength":"下轮力量 +%s",
+ "turn_strength":"临时力量 +%s", "lost_hp_next_strength":"损血转力 %s%%", "mark_crit":"标记暴击 +%s%%",
+ "autoplay":"自动出 %s 张", "bomb_damage":"延时伤害 %s", "next_block":"下轮护甲 +%s",
+ "next_draw":"下轮抽 %s 张", "strength":"力量 +%s", "thorns":"反伤 +%s", "draw":"抽 %s 张",
+ "heal":"恢复 %s", "barrier_reflect":"反弹 %s%%", "heal_recent":"疗伤 %s", "weak":"虚弱 %s 回合",
+ "vulnerable":"易伤 %s 回合", "next_energy":"下轮能量 +%s", "temp_thorns":"临时反伤 +%s",
+ "energy":"能量 +%s", "self_damage":"失去 %s 生命", "self_damage_unless_kill":"未击杀扣血 %s",
+ "retain_cap":"保甲上限 %s"
+}
+static func hand_summary(c:Dictionary) -> PackedStringArray:
+ var lines=PackedStringArray()
+ if c.has("damage"):
+  if c.has("thorns_attack"): lines.append("反伤×%d +%d"%[c.thorns_attack,c.damage])
+  elif c.has("poison_damage_cap"): lines.append("毒素 +%d 伤害"%c.damage)
+  elif c.has("block_damage"): lines.append("护甲 +%d 伤害"%c.damage)
+  else: lines.append("伤害 %d"%c.damage + (" ×%d"%c.hits if c.has("hits") else ""))
+ if c.has("random_damage"): lines.append("随机 %d ×%d"%[c.random_damage,c.hits])
+ if c.has("all_damage"): lines.append(("半甲群伤 +%d" if c.has("block_ratio") else "群伤 %d")%c.all_damage)
+ for key in SHORT_EFFECTS:
+  if c.has(key): lines.append(SHORT_EFFECTS[key]%str(c[key]))
+ var phrases={"multiply_poison":"毒素翻倍","stun":"眩晕目标","trigger_poison":"触发毒素","store_energy":"储存能量","freeze_all":"冰冻全体","barrier":"抵挡一次"}
+ for key in phrases:
+  if c.has(key): lines.append(phrases[key])
+ if lines.size()>3: return PackedStringArray([lines[0],lines[1],"另有 %d 项"%(lines.size()-2)])
+ if lines.is_empty(): lines.append(c.kind)
+ return lines
+
+func compact_hand() -> void:
+ var kind = design.get_node("CardKind")
+ if not kind.visible: return
+ kind.hide()
+ var c = Data.card(card_id)
+ var lines = hand_summary(c)
+ description.text = "\n".join(lines)
+ description.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ description.add_theme_font_size_override("font_size", 92 if lines.size()>=3 else 101)
+ description.position.y = 837
+ description.size.y = 482
+ var hint = design.get_node("CardHint")
+ hint.text = "点按查看" if not c.upgraded else "已升级"
+ hint.add_theme_font_size_override("font_size",61)
+
 func fit() -> void:
  if not is_instance_valid(design): return
  var ratio = minf(size.x / 1024.0, size.y / 1536.0)

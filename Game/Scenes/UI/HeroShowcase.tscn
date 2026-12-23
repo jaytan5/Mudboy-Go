@@ -1,0 +1,109 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Game/Scenes/UI/HeroShowcase.gd" id="1_view"]
+[ext_resource type="Shader" path="res://Game/Scenes/UI/HeroBackdrop.gdshader" id="2_bg"]
+[ext_resource type="Shader" path="res://Game/Scenes/UI/HeroGround.gdshader" id="3_ground"]
+
+[sub_resource type="ShaderMaterial" id="Backdrop"]
+shader = ExtResource("2_bg")
+
+[sub_resource type="ShaderMaterial" id="Ground"]
+shader = ExtResource("3_ground")
+
+[sub_resource type="PlaneMesh" id="Floor"]
+material = SubResource("Ground")
+size = Vector2(1.52, 1.52)
+
+[sub_resource type="ViewportTexture" id="Portrait"]
+viewport_path = NodePath("Studio")
+
+[node name="HeroShowcase" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_view")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+material = SubResource("Backdrop")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Studio" type="SubViewport" parent="."]
+own_world_3d = true
+transparent_bg = true
+handle_input_locally = false
+msaa_3d = 2
+size = Vector2i(1920, 1080)
+render_target_update_mode = 0
+gui_disable_input = true
+
+[node name="Camera" type="Camera3D" parent="Studio"]
+current = true
+fov = 16.07
+near = 0.05
+far = 12.0
+
+[node name="Turntable" type="Node3D" parent="Studio"]
+
+[node name="Shadow" type="MeshInstance3D" parent="Studio/Turntable"]
+position = Vector3(0, -0.001, 0)
+mesh = SubResource("Floor")
+cast_shadow = 0
+
+[node name="Portrait" type="TextureRect" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+texture_filter = 4
+texture = SubResource("Portrait")
+expand_mode = 1
+
+[node name="Overlay" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+theme_override_constants/margin_left = 64
+theme_override_constants/margin_top = 48
+theme_override_constants/margin_right = 60
+theme_override_constants/margin_bottom = 52
+
+[node name="Stack" type="VBoxContainer" parent="Overlay"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Header" type="HBoxContainer" parent="Overlay/Stack"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="Status" type="Label" parent="Overlay/Stack"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(1, 0.893, 0.706, 1)
+theme_override_font_sizes/font_size = 22
+text = "正在载入主人公…"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Footer" type="HBoxContainer" parent="Overlay/Stack"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 14
+
+[node name="Hint" type="Label" parent="Overlay/Stack/Footer"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.922, 0.851, 0.737, 1)
+theme_override_font_sizes/font_size = 21
+text = "拖动旋转   ·   滚轮缩放"
