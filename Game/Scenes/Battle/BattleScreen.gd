@@ -70,12 +70,13 @@ func bind_header():
  $BattleCanvas/GoldPanel/GoldCaption.text = str(s.gold)
  fit_number($BattleCanvas/GoldPanel/GoldCaption, s.gold, 1000, 25, 10000, 20)
  bind_button($BattleCanvas/SettingsButton, host.show_game_menu)
- # Tint the gear already baked into the user's header; no extra gear artwork.
- var settings = $BattleCanvas/SettingsButton
- var header_material: ShaderMaterial = $BattleCanvas/TopStatusArtwork.material
- settings.button_down.connect(func(): header_material.set_shader_parameter("settings_pressed", 1.0))
- settings.button_up.connect(func(): header_material.set_shader_parameter("settings_pressed", 0.0))
- settings.mouse_exited.connect(func(): header_material.set_shader_parameter("settings_pressed", 0.0))
+ if not host.phone:
+  # Tint the gear already baked into the user's header; no extra gear artwork.
+  var settings = $BattleCanvas/SettingsButton
+  var header_material: ShaderMaterial = $BattleCanvas/TopStatusArtwork.material
+  settings.button_down.connect(func(): header_material.set_shader_parameter("settings_pressed", 1.0))
+  settings.button_up.connect(func(): header_material.set_shader_parameter("settings_pressed", 0.0))
+  settings.mouse_exited.connect(func(): header_material.set_shader_parameter("settings_pressed", 0.0))
  var relics = $BattleCanvas/BattleRelicFrame
  relics.tooltip_text = "查看本局遗物"
  relics.get_node("RelicCount").text = str(s.relics.size())

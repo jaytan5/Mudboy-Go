@@ -88,7 +88,9 @@ func arrange(animated: bool) -> void:
  if arranging: return
  arranging = true
  slots.clear()
+ # 所有手牌共用同一扇面，超过五张只缩短牌间距。
  var count = cards.get_child_count()
+ slots.resize(count)
  var center = clampf(size.x * 0.5 + center_offset_x, CARD_SIZE.x * 0.6, size.x - CARD_SIZE.x * 0.6)
  var radius = maxf(fan_radius, size.x)
  var tallest = CARD_SIZE.y
@@ -114,24 +116,53 @@ func arrange(animated: bool) -> void:
   var rise = radius - sqrt(maxf(0, radius * radius - distance * distance))
   var anchor = Vector2(center + distance, size.y - bottom_clearance + rise)
   var card_center = anchor + Vector2(sin(angle), -cos(angle)) * card.size.y * 0.5
-  slots.append({"position":card_center - card.size * 0.5, "rotation":angle})
-  if i != dragging: pose(i, animated)
+  var index = card.get_index()
+  slots[index] = {"position":card_center - card.size * 0.5, "rotation":angle, "width":step}
+ for index in range(count):
+  if index != dragging: pose(index, animated)
  arranging = false
 
 func pose(index: int, animated: bool = true) -> void:
  var card: Control = cards.get_child(index)
+ if not card.visible: return
  var destination: Vector2 = slots[index].position
+ var dense = ui.phone and slots.size() > 5
+ if dense:
+  # 展开选中牌时，右端完整牌保持不动，其余牌均分两者之外的宽度。
+  # slots 始终保存静止位置，手指滑过动画中的牌列时不会来回跳牌。
+  var last = slots.size() - 1
+  var left = slots[0].position.x
+  var right = slots[last].position.x
+  var gap = (right - left) / last
+  if hovered >= 0 and hovered < last:
+   # 相邻牌有倾角，给左侧的第二行牌名和右侧的费用角各留 10 像素。
+   var reserve = CARD_SIZE.x * HOVER_SCALE + 20
+   gap = (right - left - reserve) / (last - 1)
+   if index <= hovered:
+    destination.x = left + gap * index
+    if index == hovered: destination.x += (reserve - CARD_SIZE.x) * 0.5
+   else:
+    destination.x = right - gap * (last - index)
+  elif hovered == last:
+   gap = (right - left - 14) / last
+   if index != last: destination.x = left + gap * index
+  var folded = index != hovered and index != last
+  card.get_node("CardArtwork").set_fan_summary(gap if folded else 0.0)
  var angle: float = slots[index].rotation
  var zoom = Vector2.ONE
  card.z_index = index + 1
  if index == hovered and dragging < 0:
   destination.y -= card.size.y * 0.25
+  # 放大后牌面顶边最多越过牌托 32 像素，避开目标血条。
+  if ui.phone: destination.y = maxf(destination.y, (HOVER_SCALE - 1.0) * card.size.y * 0.5 - 32.0)
   angle = 0
   zoom *= HOVER_SCALE
   card.z_index = 50
- elif hovered >= 0 and dragging < 0:
+ elif not dense and hovered >= 0 and dragging < 0:
   var distance = absi(index - hovered)
-  if distance <= 2: destination.x += signi(index - hovered) * (28.0 if distance == 1 else 10.0)
+  if distance <= 2:
+   var spread = (18.0 if ui.phone else 28.0) if distance == 1 else 10.0
+   destination.x += signi(index - hovered) * spread
  var half_extent = (absf(cos(angle)) * card.size.x + absf(sin(angle)) * card.size.y) * zoom.x * 0.5
  destination.x = clampf(destination.x + card.size.x * 0.5, edge_padding + half_extent, size.x - edge_padding - half_extent) - card.size.x * 0.5
  if tweens.has(index): tweens[index].kill()
@@ -149,13 +180,23 @@ func pose(index: int, animated: bool = true) -> void:
 func enabled() -> bool:
  return ready_for_input and not transitioning and not ui.busy and not is_instance_valid(ui.modal) and ui.screen == "run" and ui.game.s.get("phase") == "battle"
 
-func hit_card(point: Vector2) -> int:
+func hit_card(point: Vector2, tap: bool = false) -> int:
  # 放大卡片优先命中，避免点击其可见牌面却选中下面的邻牌。
  if hovered >= 0:
   var card: Control = cards.get_child(hovered)
   if Rect2(Vector2.ZERO, card.size).has_point(card.get_global_transform_with_canvas().affine_inverse() * point): return hovered
+  # 二次点按命中让位后的可见部分，连续横滑仍使用固定槽位。
+  if tap and ui.phone and slots.size() > 5:
+   for i in range(slots.size() - 1, -1, -1):
+    var other: Control = cards.get_child(i)
+    if Rect2(Vector2.ZERO, other.size).has_point(other.get_global_transform_with_canvas().affine_inverse() * point): return i
+   return -1
+ return hit_slot(point)
+
+func hit_slot(point: Vector2) -> int:
  # 固定槽位为回弹和悬停提供稳定入口，避免动画移动导致反复切换。
  for i in range(slots.size() - 1, -1, -1):
+  if not cards.get_child(i).visible: continue
   var local = get_global_transform_with_canvas().affine_inverse() * point - slots[i].position - CARD_SIZE * 0.5
   local = local.rotated(-slots[i].rotation) + CARD_SIZE * 0.5
   if Rect2(Vector2.ZERO, CARD_SIZE).has_point(local): return i
@@ -342,7 +383,7 @@ func snapshot(excluding: int = -1) -> Array:
  for i in range(cards.get_child_count()):
   if i == excluding: continue
   var card: Control = cards.get_child(i)
-  result.append({"id":card.get_meta("hand_id"), "position":card.global_position, "rotation":card.rotation, "scale":card.scale})
+  result.append({"id":card.get_meta("hand_id"), "position":card.global_position, "rotation":card.rotation, "scale":card.scale, "visible":card.visible})
  return result
 
 func animate_entry(previous: Array) -> void:
@@ -350,23 +391,28 @@ func animate_entry(previous: Array) -> void:
  await get_tree().process_frame
  if not is_inside_tree(): return
  initialize_layout()
- if ui.phone:
-  transitioning=false
-  get_parent().get_node("PhoneControls").refresh()
-  return
  var pile: Control = ui.find_child("DrawPile", true, false)
  var from = get_global_transform_with_canvas().affine_inverse() * pile.get_global_rect().get_center() if is_instance_valid(pile) else Vector2(size.x, 0)
  for i in range(cards.get_child_count()):
   var card: Control = cards.get_child(i)
-  if i < previous.size() and previous[i].id == card.get_meta("hand_id"):
+  if not card.visible: continue
+  if i < previous.size() and previous[i].visible and previous[i].id == card.get_meta("hand_id"):
    card.position = get_global_transform_with_canvas().affine_inverse() * previous[i].position
    card.rotation = previous[i].rotation
    card.scale = previous[i].scale
+  elif ui.phone:
+   card.position.x = lerpf(card.position.x, (size.x - card.size.x) * 0.5, 0.24)
+   card.position.y += 30
+   card.rotation *= 0.4
+   card.scale = Vector2.ONE * 0.90
   else:
    card.position = from - card.size * 0.5
    card.scale = Vector2.ONE * 0.3
    card.rotation = -0.25
   pose(i)
+ if ui.phone:
+  transitioning = false
+  return
  await get_tree().create_timer(0.23).timeout
  transitioning = false
  if enabled() and has_pointer: set_hover(hit_card(pointer))

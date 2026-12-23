@@ -18,7 +18,7 @@ func card_view(ui: Control, id: String, action: Callable, hint: String = "", loc
  node.pressed.connect(action)
  var face = ARTWORK.new()
  node.add_child(face)
- face.setup(id, hint, locked)
+ face.setup(id, hint, locked, ui.phone, ui.settings.large_text)
  node.mouse_entered.connect(func():
   if not node.disabled: face.modulate = Color(1.09, 1.09, 1.06))
  node.mouse_exited.connect(func(): face.modulate = Color.WHITE)

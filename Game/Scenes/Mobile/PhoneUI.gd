@@ -8,6 +8,37 @@ static func button(ui, label: String, action: Callable, key: String, primary=fal
  node.caption_label.add_theme_font_size_override("font_size",min(36,int(w*.79/max(1,label.length()))))
  return node
 
+static func pile_grid(ui, current: String) -> GridContainer:
+ var body = Art.begin(ui, current, Vector2(1430,842))
+ # 堆名和数量直接做成页签，代替通用弹窗的标题行。
+ var heading = body.get_child(0)
+ body.remove_child(heading)
+ heading.queue_free()
+ var tabs = ui.row(14)
+ body.add_child(tabs)
+ var state = ui.game.s
+ for entry in [["抽牌堆",state.draw,"Draw"],["弃牌堆",state.discard,"Discard"],["本场移除",state.exhaust,"Exhaust"]]:
+  var tab = button(ui,"%s  %d" % [entry[0],entry[1].size()],ui.show_pile.bind(entry[0],entry[1]),"PileTab"+entry[2],current==entry[0],280,96)
+  tab.caption_label.add_theme_font_size_override("font_size",32)
+  tabs.add_child(tab)
+ ui.spacer(tabs)
+ tabs.add_child(button(ui,"回战斗",ui.close_modal,"ClosePiles",false,240,96))
+ var paper = Art.paper(ui,14)
+ paper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+ body.add_child(paper)
+ var scroll = ScrollContainer.new()
+ scroll.name = "AdventureCardScroll"
+ scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+ Art.scroll_skin(ui,scroll)
+ paper.add_child(scroll)
+ var grid = GridContainer.new()
+ grid.columns = 6
+ grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+ grid.add_theme_constant_override("h_separation",12)
+ grid.add_theme_constant_override("v_separation",12)
+ scroll.add_child(grid)
+ return grid
+
 static func menu(ui):
  var body = Art.begin(ui,"冒险菜单",Vector2(1230,666))
  ui.modal.name = "PhoneMenu"
@@ -49,7 +80,7 @@ static func details(ui,id:String,action_name:String,action:Callable,back:Callabl
  var text = ui.column(12)
  text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  scroll.add_child(text)
- var font = 39 if ui.settings.large_text else 34
+ var font = 44 if ui.settings.large_text else 38
  text.add_child(Art.heading(ui,"当前效果" if compare else card.kind+"  ·  "+("通用" if card.route=="neutral" else Data.ROUTES[card.route].name),33))
  text.add_child(ui.paragraph(Data.describe(card),font,Art.WOOD))
  if not card.upgraded and (compare or action_name.contains("购买") or action_name=="领取卡牌"):
@@ -125,7 +156,10 @@ static func toggle(ui,key):
    s.quality=(s.quality+1)%3
    if s.quality==0: s.frame_limit=30
   "frame_limit": s.frame_limit=60 if s.frame_limit==30 else 30
-  "large_text": s.large_text=not s.large_text
+  "large_text":
+   s.large_text = not s.large_text
+   for face in ui.find_children("CardArtwork","Control",true,false):
+    face.set_mobile_text(s.large_text)
   "haptics": s.haptics=not s.haptics
  s.apply_mobile()
  s.save_settings()

@@ -57,7 +57,7 @@ func gesture(e: InputEvent) -> bool:
   if id == finger:
    var delta = (pos-origin)/ui.scale.x
    if delta.length() > 22: moved = true
-   if mode == "hand" and is_instance_valid(hand): hand.motion(pos,delta)
+   if mode == "hand" and is_instance_valid(hand): hand.motion(pos)
    if mode == "list" and moved and is_instance_valid(scroll):
     scroll.scroll_vertical = offset-roundi(delta.y)
    if mode == "pointer": mouse(pos,"move")

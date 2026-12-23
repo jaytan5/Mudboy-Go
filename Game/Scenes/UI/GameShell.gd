@@ -590,15 +590,17 @@ func open_card_grid(title_value: String, icon: Texture2D, guidance: String) -> G
  scroll.add_child(grid)
  return grid
 
+func _confirm_upgrade(index: int) -> void:
+ if game.upgrade_card(index):
+  message = "卡牌已升级。"
+  commit()
+
 func confirm_deck_change(index: int, mode: String, scroll_position: int = 0) -> void:
  if mode != "upgrade": return
  var id: String = game.s.deck[index]
  var back_action = show_deck.bind(mode, scroll_position)
  if phone:
-  PhoneUI.details(self,id,"确认锻造",func():
-   if game.upgrade_card(index):
-    message = "卡牌已升级。"
-    commit(),back_action,true)
+  PhoneUI.details(self, id, "确认锻造", _confirm_upgrade.bind(index), back_action, true)
   return
  var content = AFTER_BATTLE.forge_board(self, "锻造确认", 1080, back_action)
  modal.name = "ForgeConfirmation"
@@ -624,11 +626,7 @@ func confirm_deck_change(index: int, mode: String, scroll_position: int = 0) -> 
  var cancel = ADVENTURE_UI.button(self, "返回选卡", back_action, false, Vector2(280, 68))
  cancel.name = "CancelForge"
  actions.add_child(cancel)
- var confirm = ADVENTURE_UI.button(self, "确认锻造", func():
-  var success = game.upgrade_card(index)
-  if success:
-   message = "卡牌已升级。"
-   commit(), true, Vector2(280, 68))
+ var confirm = ADVENTURE_UI.button(self, "确认锻造", _confirm_upgrade.bind(index), true, Vector2(280, 68))
  confirm.name = "ConfirmForge"
  actions.add_child(confirm)
  content.add_child(actions)
@@ -663,7 +661,7 @@ func show_card_info(id: String, back_action: Callable = Callable()) -> void:
 
 func show_pile(title_value: String, pile: Array, scroll_position: int = 0) -> void:
  var title = "%s · %d 张" % [title_value.get_slice(" · ", 0), pile.size()]
- var grid = open_card_grid(title, ADVENTURE_UI.CARD_ICON, "点击卡牌可查看详情。" if not pile.is_empty() else "")
+ var grid = PhoneUI.pile_grid(self, title_value.get_slice(" · ", 0)) if phone else open_card_grid(title, ADVENTURE_UI.CARD_ICON, "点击卡牌可查看详情。" if not pile.is_empty() else "")
  modal.name = "PileDialog"
  var scroll: ScrollContainer = grid.get_parent()
  if pile.is_empty():
@@ -681,7 +679,7 @@ func show_pile(title_value: String, pile: Array, scroll_position: int = 0) -> vo
  for i in range(sorted.size()):
   var id: String = sorted[i]
   var card = ADVENTURE_UI.card(self, id, func():
-   show_card_info(id, show_pile.bind(title_value, pile, scroll.scroll_vertical)), Vector2(273, 304))
+   show_card_info(id, show_pile.bind(title_value, pile, scroll.scroll_vertical)), Vector2(208 if phone else 273, 304))
   card.name = "PileCard_%d" % i
   grid.add_child(card)
  ADVENTURE_UI.restore_scroll(scroll, scroll_position)
@@ -743,7 +741,7 @@ func show_help() -> void:
  text_value += "\n\n【新卡结算】\n震慑心神：单体眩晕，跳过下一次敌方行动，毒素照常结算；与冰冻不叠加跳过次数。灵感迸发：从牌堆预取3张（升级4张），依次免费使用；不足时洗入弃牌堆，预取不占手牌位置，其他抽牌仍有上限；X牌按当前能量结算且不扣能量，目标不满足毒素条件时该牌进入弃牌堆。发条炸弹：2费能力牌，下一玩家回合结束、敌人行动前对锁定目标造成21（升级28）伤害；目标死亡转向存活敌人。卸甲重击消耗全部护甲造成2倍（升级2.5倍）攻击伤害；荆棘穿刺使用反伤增加攻击伤害。毒性发作立即触发一次毒伤，基础减1层、升级不减；趁毒追击按毒层提高普通攻击伤害。"
  text_value = "【难度】\n轻松：显示下次攻击的单段伤害、连击次数和总伤害，也预告防御与蓄力。预告计入敌人的力量和虚弱，实际生命损失还会受到你的护甲影响。\n标准：隐藏所有行动预告，保留基础数值。\n勇者：隐藏预告；敌人生命 +35%，攻击、防御、蓄力 +25%，向上取整。行动模式和连击次数不变。\n轻松、标准、勇者战败后均可重新开始本小关。传奇沿用勇者数值，但战败不能重试，只能从头开始。\n难度在新冒险开始前选择，本局固定；旧版存档按轻松难度继续，已发生的行动仍显示在战斗记录中。\n\n" + text_value
  if phone:
-  text_value = text_value.replace("悬停手牌可放大查看；将单体牌拖到合法敌人，无目标牌拖入战场区域，松开出牌。","轻点手牌查看详情，再点敌人或「打出」。也可以拖到敌人或战场，横滑手牌翻页。").replace("退出窗口后","返回主界面后").replace("可把卡牌拖到另一侧，或点击后选择移入","点卡名后选择移入").replace("先拖出旧卡，再拖入新卡","先移出旧卡，再加入新卡")
+  text_value = text_value.replace("悬停手牌可放大查看；将单体牌拖到合法敌人，无目标牌拖入战场区域，松开出牌。","手牌在同一页呈扇形排开。轻点或横滑选牌，再点敌人或「打出」。也可以直接拖到敌人或战场。").replace("退出窗口后","返回主界面后").replace("可把卡牌拖到另一侧，或点击后选择移入","点卡名后选择移入").replace("先拖出旧卡，再拖入新卡","先移出旧卡，再加入新卡")
  ADVENTURE_UI.help_layout(self, content, text_value)
 
 func _input(event: InputEvent) -> void:

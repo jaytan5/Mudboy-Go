@@ -100,20 +100,69 @@ func run():
  await photo("map")
  await battle(5)
  check(find("MobileEnemy")!=null,"enemy portraits")
- var artwork=find("CardArtwork")
+ check(find("SettingsButton").has_node("PhoneGear"),"use the round menu gear")
+ for pair in [["StageIcon","StageCaption"],["DifficultyIcon","DifficultyCaption"],["RouteIcon","RouteCaption"]]:
+  var icon=find(pair[0]).get_global_rect()
+  var caption=find(pair[1])
+  var text_area=caption.get_global_rect()
+  check(icon.end.x<=text_area.position.x and absf(icon.get_center().y-text_area.get_center().y)<1, "aligned header "+pair[1])
+  check(caption.get_theme_font_size("font_size")>=30 and icon.size.x>=44, "readable header "+pair[1])
  for id in ui.Data.CARDS:
   for suffix in ["","+"]:
    var data=ui.Data.card(id+suffix)
-   var lines=artwork.hand_summary(data)
-   check(not lines.is_empty() and lines[0]!=data.kind and lines.size()<=3,"summary "+id+suffix)
-   var font=artwork.description.get_theme_font("font")
-   var fs=92 if lines.size()==3 else 101
-   for line in lines:
-    check(font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x<=718,"fit "+line)
+   var view = ui.card_view(id+suffix, func(): pass)
+   var face = view.get_node("CardArtwork")
+   var design = face.design
+   check(design.get_node("CardDescription").text != data.kind, "summary "+id+suffix)
+   check(design.get_node("CardCost").text == ui.Data.cost_text(data), "paper corner cost "+id+suffix)
+   check(design.get_node("CardTitle").text + ("+" if design.has_node("CardUpgrade") else "") == data.name, "mobile title "+id+suffix)
+   check(design.get_node("CardShell").texture == face.PHONE_FRAME, "phone frame "+id+suffix)
+   check(design.has_node("CardEffect2") == (face.mobile_rows.size()>1), "second line "+id+suffix)
+   check(design.has_node("CardHint") == (face.mobile_rows.size()>2), "more effects "+id+suffix)
+   if data.id == "polymath+":
+    check(design.get_node("CardHint").text == "另有 3 项", "all extra effects accounted for")
+   if data.id == "stockpile+":
+    check(design.get_node("CardDescriptionValue").text == "+1" and design.get_node("CardEffect2Value").text == "+X", "current and stored energy")
+   if data.id == "triple+":
+    check(design.get_node("CardDescriptionValue").text == "6×4", "upgraded multi-hit")
+   if data.id == "sting":
+    check(design.get_node("CardDescriptionValue").text == "3" and design.get_node("CardEffect2Value").text == "+3", "damage and poison")
+   for large in [false,true]:
+    face.set_mobile_text(large)
+    for label in face.design.get_children():
+     if label.name.begins_with("CardDescription") or label.name.begins_with("CardEffect"):
+      check(Rect2(18,160,154,107).encloses(label.get_rect()), "effect bounds "+id+suffix+" "+str(label.name)+" "+str(label.get_rect()))
+     if not label is Label: continue
+     var points = label.get_theme_font_size("font_size")
+     var width = label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x
+     check(width <= label.size.x, "phone text fits " + id + suffix + " " + label.text)
+     check(label.get_line_height() <= label.size.y, "phone line height "+id+suffix+" "+label.text)
+   view.free()
  for stage in range(1,13):
   for e in ui.Data.encounter(stage):
    check(find("PhoneControls").enemy_portrait(e.name)!=null,"portrait "+e.name)
  await photo("battle")
+ var hand = find("HandScroll")
+ var left = find("HandCard0")
+ var middle = find("HandCard2")
+ var right = find("HandCard4")
+ check(left.rotation < 0 and right.rotation > 0 and left.position.y > middle.position.y, "fan at rest")
+ var middle_slot = middle.position
+ var neighbor_slot = find("HandCard1").position
+ await send(center("HandCard0"),"down")
+ await send(center("HandCard2"),"move")
+ await create_timer(.24).timeout
+ check(find("PhoneControls").selected == 2 and hand.hovered == 2, "slide to browse five cards")
+ check(middle.scale.x > 1 and middle.position.y < middle_slot.y and is_zero_approx(middle.rotation), "lift selected card")
+ check(find("HandCard1").position.x < neighbor_slot.x and middle.z_index > right.z_index, "neighbors make room")
+ check(middle.get_global_rect().position.y >= find("EnemyPanel0").get_global_rect().end.y - 1, "enemy health stays visible")
+ await send(center("HandCard2"),"cancel")
+ await create_timer(.24).timeout
+ check(middle.position.is_equal_approx(middle_slot) and middle.scale.is_equal_approx(Vector2.ONE) and g.s.played == 0, "cancel restores fan")
+ await send(center("HandCard0"),"down")
+ await send(center("EnemyPanel1"),"move")
+ check(find("PhoneControls").dragging and hand.hovered == 0, "diagonal drag targets distant enemy")
+ await send(center("EnemyPanel1"),"cancel")
  var initial=center("HandCard0")
  await send(initial,"down")
  await send(center("EnemyPanel0"),"down",1)
@@ -156,13 +205,40 @@ func run():
  await send(enemy,"up")
  await create_timer(.7).timeout
  check(g.s.played==1,"drag")
- await battle(10)
- await send(center("HandCard3"),"down")
- await send(center("HandCard1"),"move")
- await send(center("HandCard1"),"up")
- check(find("HandCard7").visible and not find("HandCard2").visible,"page two")
+ # 单页扇形只点露出的部分。叠牌时，牌心可能落在后一张的可见区域。
+ for count in range(6,11):
+  await battle(count)
+  hand = find("HandScroll")
+  check(hand.slots.size() == count and hand.cards.get_child_count() == count, "one fan %d" % count)
+  check(find("HandCard0").rotation < 0 and hand.cards.get_child(-1).rotation > 0, "fan edges %d" % count)
+  for i in range(count):
+   var node = hand.cards.get_child(i)
+   var point = node.get_global_transform_with_canvas() * Vector2(42,140)
+   check(node.is_visible_in_tree() and hand.hit_slot(point)==i, "exposed card %d/%d" % [i,count])
+   if i < count-1:
+    var group = node.get_node("CardArtwork/CardDesign/FanSummary")
+    check(group.visible and group.get_node("FanTitle").text.replace("\n","")==ui.Data.card(g.s.hand[i]).name.trim_suffix("+"), "full folded title")
+ var fan_points = []
+ for i in range(10): fan_points.append(hand.get_global_transform_with_canvas() * (hand.slots[i].position + Vector2(42,140)))
  await photo("ten")
- await press("HandCard6")
+ await send(fan_points[0],"down")
+ for i in range(1,10):
+  await send(fan_points[i],"move")
+  check(find("PhoneControls").selected == i, "browse through card %d" % i)
+ await send(fan_points[1],"move")
+ await create_timer(.24).timeout
+ var first_title = find("HandCard0").get_node("CardArtwork/CardDesign/FanSummary/FanTitle")
+ var bottom_right = first_title.get_global_transform_with_canvas() * Vector2(first_title.size.x-3,68)
+ check(hand.hit_card(bottom_right,true)==0, "second card clears the first card's bottom line")
+ await send(fan_points[6],"move")
+ await send(fan_points[6],"up")
+ await create_timer(.24).timeout
+ check(find("PhoneControls").selected == 6 and g.s.played==0, "slide back, no accidental play")
+ check(not find("HandCard6").get_node("CardArtwork/CardDesign/FanSummary").visible,"expanded guard")
+ for node in hand.cards.get_children():
+  var point = node.get_global_transform_with_canvas() * Vector2(36,140)
+  check(hand.hit_card(point,true)==node.get_index(), "tap after fan spreads %d" % node.get_index())
+ await photo("ten-selected")
  check(find("Cast")!=null,"guard cast")
  await press("Cast")
  await create_timer(.7).timeout
@@ -213,15 +289,44 @@ func run():
  await photo("history")
  ui.phone_back()
  await wait_frames()
- await press("PhonePiles")
- await press("Pile_抽牌堆")
- await photo("piles")
+ check(not find("PhonePiles") and not find("PhoneHand"), "no extra hand or pile menu")
+ for entry in [["DrawPile",g.s.draw],["DiscardPile",g.s.discard],["ExhaustPile",g.s.exhaust]]:
+  var pile = find(entry[0])
+  check(pile.is_visible_in_tree() and pile.get_node("PileCount").text==str(entry[1].size()), "live count "+entry[0])
+  await press(entry[0])
+  check(find("PileDialog")!=null, "direct pile "+entry[0])
+  if entry[0]=="DrawPile":
+   await photo("piles")
+   await press("PileCard_0")
+   check(find("MobileCardDetails")!=null,"inspect pile card")
+   ui.phone_back()
+   await wait_frames()
+   await press("PileTabDiscard")
+   check(find("PileDialog") and find("PileCard_0")==null, "switch to empty discard")
+   await press("PileTabExhaust")
+   await press("PileTabDraw")
+   check(find("PileCard_0")!=null, "switch back to draw without leaving")
+   await press("ClosePiles")
+  else:
+   ui.phone_back()
+   await wait_frames()
+  check(not is_instance_valid(ui.modal), "back to battle from "+entry[0])
+ await press("BattleRelicFrame")
+ check(find("RelicDialog")!=null,"top relic button")
  ui.phone_back()
  await wait_frames()
  ui.show_relics()
  await photo("held")
  ui.phone_back()
  await wait_frames()
+ g.s.strength=0
+ g.s.next_draw=2
+ ui.render()
+ await wait_frames()
+ var details = find("PlayerDetails")
+ for chip in details.find_children("*","Label",true,false):
+  check(details.get_global_rect().encloses(chip.get_global_rect()), "status fits "+chip.text)
+ g.s.strength=2
  for e in g.s.enemies:
   e.block=132
   e.poison=30
@@ -320,7 +425,7 @@ func run():
   root.size=dim
   await battle(5)
   await photo("battle"+str(dim.x))
-  check(find("PhoneLog").position.x==1337,"fixed battle log")
+  check(find("PhoneLog").get_global_rect().end.x <= find("SettingsButton").global_position.x and find("PhoneLog").get_global_rect().end.y <= 90, "battle log clear of gear and intent")
   check(ui.get_viewport_rect().size.is_equal_approx(Vector2(1600,900)),"viewport "+str(dim))
   if DisplayServer.get_name()!="headless":
    var xform=root.get_final_transform()
